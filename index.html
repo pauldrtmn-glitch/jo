@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Monitor</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  body{margin:0;background:#0b1a2b;color:#e3f2fd;font-family:Inter,system-ui,sans-serif}
+  .topnav{
+    display:flex;gap:10px;align-items:center;
+    padding:10px 20px;
+    background:rgba(9,20,33,0.9);
+    border-bottom:1px solid rgba(18,54,95,0.6);
+    position:sticky;top:0;z-index:50;
+  }
+  .topnav .tab{
+    border:1px solid rgba(18,54,95,0.8);
+    background:#12365f;color:#e3f2fd;
+    padding:8px 14px;border-radius:999px;
+    cursor:pointer;font-weight:600;
+  }
+  .topnav .tab.active{background:#1b4f88;border-color:#2b6db8;}
+  .panel{display:none;}
+  .panel.active{display:block;}
+  .wrap{display:grid;grid-template-columns:1fr 360px;gap:28px;max-width:1260px;margin:0 auto;padding:20px;}
+  .card{background:rgba(14,42,74,0.9);border:1px solid rgba(18,54,95,0.7);border-radius:18px;padding:16px;}
+  #chart{height:600px;width:100%;border-radius:14px;overflow:hidden;}
+  .kpi{background:rgba(9,20,33,0.9);border:1px solid rgba(18,54,95,0.6);
+       border-radius:14px;padding:14px;margin-bottom:14px}
+  .label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#9ec7ff;margin-bottom:6px;display:block}
+  .val{font-size:24px;font-weight:650;line-height:1.25;margin:2px 0 0}
+  
+  .video-container{position:relative;width:100%;padding-bottom:42.857%;height:0;overflow:hidden;border-radius:12px;margin-bottom:20px;}
+  .video-container iframe{
+    position:absolute;top:50%;left:50%;
+    width:100%;height:100%;
+    transform:translate(-50%,-50%) scale(1.32);
+    transform-origin:center center;
+    pointer-events:none;
+  }
+  .video-container .video-overlay{
+    position:absolute;inset:0;z-index:2;
+    background:transparent;
+  }
+  @media (min-width: 1024px){
+    .video-container{ margin-bottom:24px; }
+  }
+  .video-container::after{
+    content:"";
+    position:absolute;inset:0;
+    background:linear-gradient(0deg, rgba(0,0,0,0.12), rgba(0,0,0,0.12));
+    pointer-events:none;
+    border-radius:12px;
+  }
+  .header-right{ margin-left:auto; display:flex; align-items:center; gap:12px; color:#a9cbff; font-size:12px; }
+  .logo img{ transition: filter .2s ease, transform .2s ease; }
+  .logo:hover img{ filter: drop-shadow(0 0 6px rgba(63,169,245,.6)); transform: translateY(-1px); }
+  .card.kpi-card{ box-shadow:0 10px 25px rgba(0,0,0,0.25); }
+  @media (max-width: 992px){
+    .wrap{ grid-template-columns:1fr; gap:18px; }
+    #chart{ height:520px; }
+  }
+  #liveStatus.ok::before{content:"● "; color:#4caf50;}
+  #liveStatus.err::before{content:"● "; color:#f44336;}
+  #liveStatus.idle::before{content:"● "; color:#9ec7ff;}
+  .chart-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;}
+  .chart-toolbar input, .chart-toolbar select, .chart-toolbar button{
+    padding:8px 10px;border-radius:10px;border:1px solid rgba(18,54,95,0.8);background:#0f233c;color:#e3f2fd
+  }
+  .chart-toolbar .btn{background:#12365f;cursor:pointer}
+  .tiny{font-size:11px;color:#a9cbff}
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <div class="logo" style="display:flex;align-items:center;gap:10px;">
+    <img src="SAP_2011_logo.svg" alt="SAP Logo" style="height:32px;width:auto;">
+    <span style="color:#e3f2fd;font-size:18px;">×</span>
+    <img src="cbs_logo_clean_white.png" alt="CBS Logo" style="height:32px;width:auto;">
+  </div>
+  <button class="tab active" data-target="panel-market">Market Monitor</button>
+  <button class="tab" data-target="panel-models">Business Models</button>
+  <div class="header-right">Last updated: <span id="lastUpdated">—</span></div>
+</nav>
+
+<section id="panel-market" class="panel active">
+  <div class="wrap">
+    <div class="card">
+      <!-- Video oben -->
+      <div class="video-container"><div class="video-overlay" aria-hidden="true"></div>
+        <iframe src="https://www.youtube.com/embed/Eg8Qm6rvNN4?autoplay=1&mute=1&loop=1&playlist=Eg8Qm6rvNN4&controls=0&modestbranding=1&rel=0&playsinline=1" title="Intro video" frameborder="0" allow="autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+      </div>
+
+      <!-- Chart Toolbar -->
+      <div class="chart-toolbar">
+        <label class="tiny">Ticker:&nbsp;</label>
+        <input id="ticker" placeholder="SAP.DE (DAX) / MSFT / NVDA / ^GDAXI" style="min-width:180px">
+        <button id="btnFetch" class="btn">Live laden</button>
+        <span style="margin-left:8px" class="tiny">oder</span>
+        <input id="csvUrl" placeholder="Google Sheets: File → Publish to web → CSV URL" style="flex:1 1 320px;min-width:260px">
+        <button id="btnLoad" class="btn">CSV URL</button>
+        <input id="csvFile" type="file" accept=".csv">
+        <button id="btnUpload" class="btn">CSV Datei</button>
+        <button id="btnReset" class="btn">Reset view</button>
+        <label style="display:flex;align-items:center;gap:6px;margin-left:auto;"><input id="togSMA50" type="checkbox" checked> SMA 50</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input id="togSMA200" type="checkbox" checked> SMA 200</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input id="togVol" type="checkbox" checked> Volume</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input id="autoRefresh" type="checkbox"> Auto‑refresh</label>
+        <select id="refreshEvery">
+          <option value="5">every 5 min</option>
+          <option value="15" selected>every 15 min</option>
+          <option value="60">every 60 min</option>
+        </select>
+        <span id="liveStatus" class="tiny">Status: idle</span><span class="tiny" style="margin-left:8px">Tipps: Wenn Live blockiert ist → Browser via HTTPS/Netlify öffnen oder CSV-URL nutzen. Proxy-Fallback ist aktiv.</span>
+      </div>
+      <div class="tiny" style="margin:-6px 0 8px;">
+        Tipp: „SAP.DE“ nutzt Yahoo Finance live JSON (kein Google Sheets). CSV bleibt als Fallback.
+      </div>
+      <div id="chart"></div>
+    </div>
+
+    <aside class="card kpi-card">
+      <h1>Snapshot</h1>
+      <div class="kpi">
+        <div class="label">💹 Market Capitalization</div>
+        <div class="val" id="mc-usd">—</div>
+        <div class="val" id="mc-eur">—</div>
+      </div>
+      <div class="kpi">
+        <div class="label">👥 Top 100 Customers</div>
+        <div class="val">99 of top 100</div>
+      </div>
+      <div class="kpi">
+        <div class="label">📊 Rank in Top-500</div>
+        <div class="val">#450 in Fortune Global 500 (2025)</div>
+        <div class="tiny">#1 in DAX (Germany)</div>
+        <div class="tiny">#1 in Europe (by market cap, 2025)</div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section id="panel-models" class="panel">
+  <div class="wrap" style="grid-template-columns:1fr;">
+    <div class="card">
+      <h1>Business Models</h1>
+      <p>Below is a Business Model Canvas for SAP (overview):</p>
+      <img src="sap_business_model_canvas.png" alt="SAP Business Model Canvas" style="width:100%;border-radius:12px;border:1px solid rgba(18,54,95,0.6)">
+      <div class="tiny" style="margin-top:8px">Download image: <a href="sap_business_model_canvas.png" download>sap_business_model_canvas.png</a></div>
+    </div>
+  </div>
+</section>
+
+<script>
+// Tabs
+(function(){
+  const tabs=document.querySelectorAll('.topnav .tab');
+  const panels=document.querySelectorAll('.panel');
+  function activate(id){
+    tabs.forEach(t=>t.classList.toggle('active',t.dataset.target===id));
+    panels.forEach(p=>p.classList.toggle('active',p.id===id));
+  }
+  tabs.forEach(tab=>tab.addEventListener('click',()=>activate(tab.dataset.target)));
+  activate('panel-market');
+})();
+
+// ===== Utilities
+const $ = sel => document.querySelector(sel);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
+const fmt = new Intl.NumberFormat('de-DE', {maximumFractionDigits:2});
+const fmt0 = new Intl.NumberFormat('de-DE', {maximumFractionDigits:0});
+
+function setStatus(state, msg){
+  const el = $('#liveStatus');
+  el.classList.remove('ok','err','idle');
+  el.classList.add(state);
+  el.textContent = `Status: ${msg}`;
+}
+
+function sma(arr, period){
+  const out = new Array(arr.length).fill(null);
+  let sum=0;
+  for(let i=0;i<arr.length;i++){
+    const v = arr[i];
+    sum += v;
+    if(i>=period) sum -= arr[i-period];
+    if(i>=period-1) out[i] = sum/period;
+  }
+  return out;
+}
+
+function toISODate(tsSec){
+  const d = new Date(tsSec*1000);
+  return d.toISOString().slice(0,10);
+}
+
+function updateLastUpdated(){
+  $('#lastUpdated').textContent = new Date().toLocaleString('de-DE');
+}
+
+
+// Robust fetch with CORS proxy fallback
+async function fetchJSONWithFallback(url){
+  try{
+    const r = await fetch(url, {credentials:'omit'});
+    if(!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  }catch(err){
+    // try public CORS proxy
+    const prox = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+    const r2 = await fetch(prox, {credentials:'omit'});
+    if(!r2.ok) throw new Error(`Proxy HTTP ${r2.status}`);
+    const txt = await r2.text();
+    try{
+      return JSON.parse(txt);
+    }catch(parseErr){
+      // Some proxies may wrap JSON; try to find JSON section
+      const start = txt.indexOf('{');
+      const end = txt.lastIndexOf('}');
+      if(start>=0 && end>start){
+        return JSON.parse(txt.slice(start, end+1));
+      }
+      throw new Error('Proxy lieferte kein JSON');
+    }
+  }
+}
+
+// ===== Live fetch via Yahoo Finance v8 chart API
+async function fetchYahoo(ticker, range='10y', interval='1d'){
+  // Example: https://query1.finance.yahoo.com/v8/finance/chart/SAP.DE?interval=1d&range=10y
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`;
+  const j = await fetchJSONWithFallback(url);
+  const res = j.chart && j.chart.result && j.chart.result[0];
+  if(!res) throw new Error('No data');
+  const ts = res.timestamp || [];
+  const ind = res.indicators || {};
+  const quote = (ind.quote && ind.quote[0]) || {};
+  const opens = quote.open || [];
+  const highs = quote.high || [];
+  const lows = quote.low || [];
+  const closes = quote.close || [];
+  const volumes = quote.volume || [];
+  const meta = res.meta || {};
+  return {ts, opens, highs, lows, closes, volumes, meta};
+}
+
+// ===== CSV ingestion (Google Sheets publish to web CSV or local file)
+async function parseCSVText(text){
+  // Expect columns: Date,Open,High,Low,Close[,Volume]
+  const lines = text.trim().split(/\r?\n/);
+  const header = lines.shift().split(/,|;|\t/).map(h=>h.trim().toLowerCase());
+  const idxDate = header.findIndex(h=>/date/.test(h));
+  const idxOpen = header.findIndex(h=>/^open/.test(h));
+  const idxHigh = header.findIndex(h=>/^high/.test(h));
+  const idxLow  = header.findIndex(h=>/^low/.test(h));
+  const idxClose= header.findIndex(h=>/^close/.test(h));
+  const idxVol  = header.findIndex(h=>/^vol/.test(h));
+  const ts=[], opens=[], highs=[], lows=[], closes=[], volumes=[];
+  for(const line of lines){
+    const parts = line.split(/,|;|\t/).map(x=>x.trim());
+    const d = new Date(parts[idxDate]);
+    if(isNaN(d)) continue;
+    ts.push(Math.floor(d.getTime()/1000));
+    opens.push(parseFloat(parts[idxOpen]||'NaN'));
+    highs.push(parseFloat(parts[idxHigh]||'NaN'));
+    lows.push(parseFloat(parts[idxLow]||'NaN'));
+    closes.push(parseFloat(parts[idxClose]||'NaN'));
+    volumes.push(idxVol>=0 ? parseFloat(parts[idxVol]||'0') : 0);
+  }
+  return {ts, opens, highs, lows, closes, volumes, meta:{symbol:'CSV'}};
+}
+
+// ===== Plotting
+let currentData = null;
+let refreshTimer = null;
+
+function plotData(data){
+  currentData = data;
+  const dates = data.ts.map(toISODate);
+  const sma50 = sma(data.closes, 50);
+  const sma200 = sma(data.closes, 200);
+
+  const traces = [
+    {
+      type: 'candlestick',
+      x: dates, open: data.opens, high: data.highs, low: data.lows, close: data.closes,
+      name: data.meta.symbol || 'Price',
+      increasing: {line: {}},
+      decreasing: {line: {}}
+    }
+  ];
+
+  if($('#togSMA50').checked){
+    traces.push({type:'scatter',mode:'lines',x:dates,y:sma50,name:'SMA 50',line:{}});
+  }
+  if($('#togSMA200').checked){
+    traces.push({type:'scatter',mode:'lines',x:dates,y:sma200,name:'SMA 200',line:{}});
+  }
+  if($('#togVol').checked){
+    traces.push({type:'bar',x:dates,y:data.volumes,name:'Volume',yaxis:'y2',opacity:0.3});
+  }
+
+  const layout = {
+    margin:{l:50,r:40,t:18,b:30},
+    paper_bgcolor:'rgba(0,0,0,0)',
+    plot_bgcolor:'rgba(0,0,0,0)',
+    xaxis:{gridcolor:'rgba(158,199,255,0.15)'},
+    yaxis:{gridcolor:'rgba(158,199,255,0.15)', title:'Price'},
+    yaxis2:{overlaying:'y', side:'right', showgrid:false, title:'Volume', rangemode:'tozero'},
+    dragmode:'pan',
+    legend:{orientation:'h', y:-0.2},
+  };
+
+  Plotly.newPlot('chart', traces, layout, {displayModeBar:false, responsive:true});
+}
+
+function replot(){
+  if(!currentData) return;
+  plotData(currentData);
+}
+
+function setAutoRefresh(enabled){
+  if(refreshTimer){ clearInterval(refreshTimer); refreshTimer=null; }
+  if(enabled){
+    const mins = parseInt($('#refreshEvery').value,10) || 15;
+    refreshTimer = setInterval(()=>$('#btnFetch').click(), mins*60*1000);
+  }
+}
+
+// ===== KPI helpers for SAP (best-effort using meta if present)
+function updateKPI(meta){
+  const mkt = meta && meta.marketCap;
+  if(mkt){
+    const usd = mkt;
+    const eur = usd * 0.92; // rough conversion; this is only a display hint
+    $('#mc-usd').textContent = `$${fmt0.format(usd/1e9)}B USD`;
+    $('#mc-eur').textContent = `€${fmt0.format(eur/1e9)}B EUR`;
+  }else{
+    $('#mc-usd').textContent = '—';
+    $('#mc-eur').textContent = '—';
+  }
+}
+
+// ===== Wire up UI
+window.addEventListener('DOMContentLoaded', () => {
+  updateLastUpdated();
+
+  // Default ticker (SAP.DE) to show something immediately
+  $('#ticker').value = 'SAP.DE';
+  $('#btnFetch').addEventListener('click', async () => {
+    try{
+      setStatus('idle','lädt…');
+      const t = $('#ticker').value.trim();
+      const d = await fetchYahoo(t);
+      setStatus('ok', `live aktualisiert (${t})`);
+      plotData(d);
+      updateKPI(d.meta || null);
+      updateLastUpdated();
+    }catch(e){
+      console.error(e);
+      setStatus('err', 'Fehler beim Live‑Abruf');
+      alert('Live‑Abruf fehlgeschlagen. Prüfe Ticker oder Internet.\n' + e.message);
+    }
+  });
+
+  $('#btnLoad').addEventListener('click', async () => {
+    try{
+      setStatus('idle','CSV lädt…');
+      const url = $('#csvUrl').value.trim();
+      const txt = await fetch(url).then(r=>r.text());
+      const d = await parseCSVText(txt);
+      setStatus('ok', 'CSV geladen');
+      plotData(d);
+      updateLastUpdated();
+    }catch(e){
+      console.error(e);
+      setStatus('err', 'Fehler beim CSV‑Abruf');
+      alert('CSV‑Abruf fehlgeschlagen. Ist die Datei öffentlich und als CSV publiziert?\n' + e.message);
+    }
+  });
+
+  $('#btnUpload').addEventListener('click', async () => {
+    const f = $('#csvFile').files[0];
+    if(!f) return;
+    try{
+      setStatus('idle','Datei lädt…');
+      const txt = await f.text();
+      const d = await parseCSVText(txt);
+      setStatus('ok', 'CSV Datei geladen');
+      plotData(d);
+      updateLastUpdated();
+    }catch(e){
+      console.error(e);
+      setStatus('err', 'Fehler beim Datei‑Import');
+      alert('Datei‑Import fehlgeschlagen.\n' + e.message);
+    }
+  });
+
+  $('#btnReset').addEventListener('click', () => {
+    Plotly.relayout('chart', {'xaxis.autorange': true, 'yaxis.autorange': true});
+  });
+  $('#togSMA50').addEventListener('change', replot);
+  $('#togSMA200').addEventListener('change', replot);
+  $('#togVol').addEventListener('change', replot);
+  $('#autoRefresh').addEventListener('change', e => setAutoRefresh(e.target.checked));
+  $('#refreshEvery').addEventListener('change', () => setAutoRefresh($('#autoRefresh').checked));
+
+  // Initial plot
+  $('#btnFetch').click();
+});
+</script>
+</body>
+</html>
